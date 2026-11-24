@@ -118,6 +118,13 @@ for c in TL['chapters'][1:]:
     a = int((c['t0'] - .25) * SR); b = int((c['t0'] + .05) * SR); gate[a:b] = np.linspace(1, 0, b - a); gate[b:b + int(.1 * SR)] = np.linspace(0, 1, int(.1 * SR))
 if TL.get('quiet'):   # the silent beat
     q0, q1 = TL['quiet']; a, b = int(q0 * SR), int(q1 * SR); gate[a - int(.3 * SR):a] = np.minimum(gate[a - int(.3 * SR):a], np.linspace(1, 0, int(.3 * SR))); gate[a:b] = 0; gate[b:b + int(.4 * SR)] = np.linspace(0, 1, int(.4 * SR))
+# the owner's background music (Library, lib/v2/build.js): replaces the generated score; still dips under speech
+if TL.get('musicFile') and os.path.exists(TL['musicFile']):
+    mz, msr = sf.read(TL['musicFile'], dtype='float32')
+    if mz.ndim == 1: mz = np.stack([mz, mz], 1)
+    mz = np.tile(mz, (int(np.ceil(N / max(1, len(mz)))), 1))[:N].astype(float); fi = int(.8 * SR); mz[:fi] *= np.linspace(0, 1, fi)[:, None]
+    music = mz
+if TL.get('musicOff'): music[:] = 0
 music *= gate[:, None]
 
 # ---------------- voice ----------------
@@ -150,7 +157,9 @@ voice = X.limit(voice, .9)
 
 # ducking: music -11 dB under narration
 ev = uniform_filter1d(maximum_filter1d(np.abs(voice), int(.08 * SR)), int(.15 * SR))
-duck = np.where(ev > .02, 10 ** ((-15 if NATURAL else -11) / 20), 1.0); duck = uniform_filter1d(duck, int(.25 * SR))
+GAINS = TL.get('gains') or {}   # the owner's Studio rules: music / effects / voice levels and how much the music dips under speech
+DUCK = -float(GAINS['duckDb']) - (4 if NATURAL else 0) if 'duckDb' in GAINS else (-15 if NATURAL else -11)
+duck = np.where(ev > .02, 10 ** (DUCK / 20), 1.0); duck = uniform_filter1d(duck, int(.25 * SR))
 music *= duck[:, None]
 
 # ---------------- sound effects ----------------
@@ -198,7 +207,7 @@ for c in TL['chapters']:
         a, b = int(c['t0'] * SR), int(c['t1'] * SR); h = hp(rng.standard_normal(b - a), 3000) * .012; fx[a:b, 0] += h; fx[a:b, 1] += h
 
 music = music / (np.abs(music).max() or 1) * .55
-mix = music * (.42 if NATURAL else .55) + fx * .9 + voice[:, None] * (1.15 if NATURAL else 1.0)   # natural voice sits further in front of the music
+mix = music * (.42 if NATURAL else .55) * float(GAINS.get('music', 1)) + fx * .9 * float(GAINS.get('sfx', 1)) + voice[:, None] * (1.15 if NATURAL else 1.0) * float(GAINS.get('voice', 1))   # natural voice sits further in front of the music
 # library-theme board foley (marker strokes, taps, eraser), made by tools/board_foley.py from the page's events
 if TL.get('foley') and os.path.exists(TL['foley']):
     fz, fsr = sf.read(TL['foley'], dtype='float32')

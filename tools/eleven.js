@@ -132,6 +132,12 @@ async function cmdTts(linesFile, outDir) {
   const MAX = 2200, chunks = []; let cur = [];
   for (const L of lines) { if (cur.length && cur.reduce((n, x) => n + speakable(x.text).length + 1, 0) + speakable(L.text).length > MAX) { chunks.push(cur); cur = []; } cur.push(L); }
   if (cur.length) chunks.push(cur);
+  // saved after every chunk, so the lines already paid for keep their timings (and can be reused) if a later chunk fails or the video is stopped
+  const save = () => {
+    fs.writeFileSync(path.join(outDir, 'dur.json'), JSON.stringify(dur, null, 1));
+    fs.writeFileSync(path.join(outDir, 'words.json'), JSON.stringify(words));
+    fs.writeFileSync(path.join(outDir, 'mouth.json'), JSON.stringify(mouth));   // lip-sync: mouth shapes timed from the voice's own letter timings
+  };
   for (let ci = 0; ci < chunks.length; ci++) {
     const C = chunks[ci], parts = C.map(L => speakable(L.text)), text = parts.join(' ');
     const prevText = ci ? speakable(chunks[ci - 1].slice(-2).map(x => x.text).join(' ')) : undefined, nextText = chunks[ci + 1] ? speakable(chunks[ci + 1].slice(0, 2).map(x => x.text).join(' ')) : undefined;
@@ -153,10 +159,9 @@ async function cmdTts(linesFile, outDir) {
       mouth[L.id] = mouthFrom(sub, t0, k2);
       log(`line ${++done}/${lines.length} ${L.id} ${dur[L.id]}s`);
     });
+    save();
   }
-  fs.writeFileSync(path.join(outDir, 'dur.json'), JSON.stringify(dur, null, 1));
-  fs.writeFileSync(path.join(outDir, 'words.json'), JSON.stringify(words));
-  fs.writeFileSync(path.join(outDir, 'mouth.json'), JSON.stringify(mouth));   // lip-sync: mouth shapes timed from the voice's own letter timings
+  save();
   return { ok: true, lines: lines.length, chars };
 }
 

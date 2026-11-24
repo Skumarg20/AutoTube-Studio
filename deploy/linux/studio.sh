@@ -16,6 +16,12 @@ PORT=${PORT:-4747}
 # sites hosted on THIS server (e.g. the company KB behind its Caddy) are reached through the host, not the public IP
 LOCAL_HOSTS=$(grep -E '^AUTOTUBE_LOCAL_HOSTS=' "$STUDIO/config/.env" 2>/dev/null | tail -1 | cut -d= -f2 | tr -d '\r')
 ADD_HOSTS=$(for h in $LOCAL_HOSTS; do printf -- '--add-host %s:host-gateway ' "$h"; done)
+# the public link (cloudflared) runs INSIDE the container and reaches the studio on its own 127.0.0.1, so the port is
+# published on the host's loopback only. Worker PCs on the LAN need it on every interface: HS_LAN=1 (env or config/.env),
+# or "Let PCs on my network make videos" ticked in Settings.
+LAN=${HS_LAN:-$(grep -E '^HS_LAN=' "$STUDIO/config/.env" 2>/dev/null | tail -1 | cut -d= -f2 | tr -d '\r ')}
+if [ -z "$LAN" ] && grep -qE '"lanWorkers": *true' "$STUDIO/config/settings.json" 2>/dev/null; then LAN=1; fi
+case "$LAN" in 1|true|yes) PUBLISH="$PORT:$PORT" ;; *) PUBLISH="127.0.0.1:$PORT:$PORT" ;; esac
 
 in_box() {   # run a command inside a throw-away container with the same mounts
   docker run --rm -i --user "$(id -u):$(id -g)" -e HOME="$HOME" -e PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" \
@@ -35,11 +41,11 @@ case "$1" in
     docker run -d --name "$NAME" --restart unless-stopped \
       --user "$(id -u):$(id -g)" -e HOME="$HOME" -e PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" \
       -e TZ=Asia/Kolkata -e HS_LIBRARY="$LEMO" -e HS_HOST=0.0.0.0 -e PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
-      -v "$HOME:$HOME" -w "$STUDIO" -p "$PORT:$PORT" $ADD_HOSTS \
+      -v "$HOME:$HOME" -w "$STUDIO" -p "$PUBLISH" $ADD_HOSTS \
       --cpus "${AUTOTUBE_CPUS:-10}" --memory "${AUTOTUBE_MEM:-20g}" --shm-size 2g \
       --log-opt max-size=20m --log-opt max-file=3 \
       "$IMAGE" node server.js
-    echo "started $NAME on port $PORT" ;;
+    echo "started $NAME on $PUBLISH" ;;
   stop) docker stop "$NAME" ;;
   restart) docker restart "$NAME" ;;
   status) docker ps -a --filter "name=^$NAME\$" --format '{{.Names}}  {{.Status}}  {{.Ports}}'; curl -s -o /dev/null -w "healthz: %{http_code}\n" "http://127.0.0.1:$PORT/healthz" || true ;;

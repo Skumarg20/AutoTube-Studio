@@ -1599,6 +1599,29 @@ function csvRead(file) {
     render(true);
   }; fr.readAsText(file);
 }
+// ---- Ideas / Make: paste a finished script; it waits in "Script ready" as it is, then plan -> video as usual ----
+const SCRIPT_HELP = 'One spoken line per row. Character video: start each row with who says it, e.g. "Sneha: Haan, aa gaya." and "Narrator: ..." for the voice-over. Normal video: just the lines.';
+function scriptPanel(open = false) {
+  const F = S.flows || [], o = (v, l, cur) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${l}</option>`;
+  return `<details class="panel stack" style="--i:1;max-width:900px;margin-top:18px" ${open ? 'open' : ''}><summary><b>Paste your own script</b> <small class="note">it is said word for word; then the plan and the video are made as usual</small></summary>
+    <div class="grid2" style="gap:14px;margin-top:8px"><label class="f">Channel<select id="psFlow">${F.map(f => o(f.id, esc(f.name), '')).join('')}</select></label>
+      <label class="f">Length<select id="psFmt">${o('short', 'Short and Reel, about 45 seconds', 'short')}${LONG_LOCKED ? '' : o('long', 'Long video', '')}</select></label>
+      <label class="f">Type<select id="psType" onchange="render(true)">${o('character', 'Character video (AI actors)', PS_TYPE)}${o('classic', 'Normal video (narrator + theme scenes)', PS_TYPE)}</select></label>
+      <label class="f">Title<input id="psTitle" maxlength="100" placeholder="POV: Customer bola 'online bhej diya'"></label></div>
+    <label class="f">Script <small>${SCRIPT_HELP}</small><textarea id="psScript" rows="10" placeholder="${PS_TYPE === 'character' ? 'Sneha: POV: Customer bolta hai, online bhej diya.\nNarrator: Raat ke dus baje.\nSneha: Galle mein kam, bank mein zyada.' : 'Raat ke dus baje galla aur bank mel nahi kha rahe.\nAur register mein kuch aur hi likha hai.'}"></textarea></label>
+    <label class="f">Notes for the plan <small>Optional: look, places, what to show, anything to avoid. The words of the script are not changed.</small><input id="psNotes" maxlength="2000"></label>
+    ${PS_TYPE === 'character' ? `<div>${castPickPanel()}</div>` : ''}
+    <div class="acts"><button class="btn cta" onclick="pasteScript(this)">Use this script</button></div></details>`;
+}
+let PS_TYPE = 'character';
+async function pasteScript(btn) {
+  PS_TYPE = $('#psType').value;
+  const b = { mode: 'script', flowId: $('#psFlow') ? $('#psFlow').value : null, format: $('#psFmt').value, pipeline: PS_TYPE, title: $('#psTitle').value.trim(), script: $('#psScript').value, prompt: $('#psNotes').value.trim(), castPick: PS_TYPE === 'character' ? CPICK : [] };
+  if (!b.title) return uiAlert('Give the video a title first.');
+  if (b.script.trim().split(/\s+/).length < 8) return uiAlert('Paste the full script first.');
+  btn.disabled = true; btn.textContent = 'Starting';
+  try { const j = await api('/api/jobs', b); toast('Your script is in Script ready: read it, then approve it to make the plan.'); await openJ(j.id); } catch (e) { uiAlert(e.message); btn.disabled = false; btn.textContent = 'Use this script'; }
+}
 function csvPanel() {
   const F = S.flows || [], o = (v, l, cur) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${l}</option>`;
   const sample = 'data:text/csv;charset=utf-8,' + encodeURIComponent('title,description,script,format,type\n"Bill WhatsApp par bheja, paisa phir bhi nahi aaya?","Sending a bill is not enough: MargBooks tracks it and sends reminders",,short,character\n"GST return ki 3 galtiyan","Three common GST filing mistakes and how to avoid them","Pehli galti: ... (the full script, said word for word)",short,classic\n');
@@ -1724,7 +1747,7 @@ function viewIdeas() {
       <div class="acts">${status}<button class="btn ghost" onclick="uiConfirm('Remove this list of ideas?', 'The titles in it are removed. Videos already made from them stay.', 'Remove', 'danger').then(y => y && ideaAct('delete','${r.id}'))">Remove</button></div></div>`;
     return `<div class="panel stack" style="max-width:900px">${head}${r.status === 'failed' ? `<p class="err">${esc(r.error || '')}</p>` : ''}${r.ideas.length ? `<div class="stack">${r.ideas.map((i, k) => card(r, i, k)).join('')}</div>` : ''}</div>`;
   };
-  return pagehead('Ideas', 'Give a prompt. Claude researches and suggests titles. Approve a title and Claude researches it and writes the plan; you approve the plan, then the finished video, then it is uploaded.') + form + agentPanel() + csvPanel() + (R.length ? `<div class="stack" style="--i:2;margin-top:18px">${R.map(run).join('')}</div>` : '');
+  return pagehead('Ideas', 'Give a prompt. Claude researches and suggests titles. Approve a title and Claude researches it and writes the plan; you approve the plan, then the finished video, then it is uploaded.') + form + scriptPanel() + agentPanel() + csvPanel() + (R.length ? `<div class="stack" style="--i:2;margin-top:18px">${R.map(run).join('')}</div>` : '');
 }
 async function delJob(j = openJob) { if (!(await uiConfirm('Delete this video?', 'It is removed from the studio for good.' + (j.status === 'published' ? ' The copy on YouTube stays there.' : ''), 'Delete', 'danger'))) return;
   const idea = j.fromIdea && (await ask({ title: 'Also delete its idea?', msg: 'Keep the idea if you may want to make this video again later.', ok: 'Delete the idea too', cancel: 'Keep the idea', tone: 'danger' }));
@@ -1748,13 +1771,15 @@ async function ideaAct(a, run, id, format) {
 }
 
 // ================= Make =================
+const M_MODES = () => [['auto', '01', 'Claude does everything', 'Researches the topic, writes the title and script, plans every shot and finds the photos.'], ['brief', '02', 'My title, my brief', 'You set the direction. Claude researches and builds the video from it.'], ['own', '03', 'My own material', 'Your voice, photos or clips. Claude plans the video around them.'], ['script', '04', 'My own script', 'Paste a finished script. It is said word for word; Claude plans the video around it.']];
 function viewMake() {
   const F = S.flows || [];
   if (!F.length) return pagehead('Make', 'Make one video now.') + firstRun();
+  if (createMode === 'script') return pagehead('Make a video', 'One video outside the daily schedule.') + `<div class="modes" style="--i:1">${M_MODES().map(([k, n, t, dd]) => `<button class="mode ${createMode === k ? 'on' : ''}" onclick="createMode='${k}';render(true)" aria-pressed="${createMode === k}"><div class="n">${n}</div><b>${t}</b><span>${dd}</span></button>`).join('')}</div>` + scriptPanel(true);
   const form = createMode === 'auto' ? `<label class="f">Topic <small>Leave it empty and Claude takes the next researched topic for this channel.</small><input id="cTopic" placeholder="The fall of Vijayanagara"></label>`
     : createMode === 'brief' ? `<label class="f">Title <small>Used exactly as written.</small><input id="cTitle" maxlength="100" placeholder="The day salt beat the British Empire"></label><label class="f">Brief <small>What to cover, the angle, people and facts to include, anything to avoid.</small><textarea id="cPrompt" rows="5"></textarea></label>`
     : `<label class="f">Title or topic<input id="cTitle" placeholder="My trip to Hampi"></label><label class="f">What should it say? <small>Optional. Claude builds the story around your photos, clips and voice.</small><textarea id="cPrompt" rows="4"></textarea></label><label class="check"><input type="checkbox" class="sw" id="cVF"> I'll upload my own narration. Follow it word for word.</label>`;
-  const M = [['auto', '01', 'Claude does everything', 'Researches the topic, writes the title and script, plans every shot and finds the photos.'], ['brief', '02', 'My title, my brief', 'You set the direction. Claude researches and builds the video from it.'], ['own', '03', 'My own material', 'Your voice, photos or clips. Claude plans the video around them.']];
+  const M = M_MODES();
   return pagehead('Make a video', 'One video outside the daily schedule.') + `<div class="modes" style="--i:1">${M.map(([k, n, t, d]) => `<button class="mode ${createMode === k ? 'on' : ''}" onclick="createMode='${k}';render(true)" aria-pressed="${createMode === k}"><div class="n">${n}</div><b>${t}</b><span>${d}</span></button>`).join('')}</div>
   <div class="panel stack" style="--i:2;margin-top:16px;max-width:900px">
     <div class="grid2" style="gap:14px">${F.length ? `<label class="f">Channel<select id="cFlow">${F.map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join('')}</select></label>` : ''}<label class="f">Length<select id="cFmt"><option value="short">Short and Reel, about 45 seconds</option>${LONG_LOCKED ? '' : '<option value="long">Long video</option>'}</select>${LONG_LOCKED ? `<small>${LONG_NOTE}</small>` : ''}</label></div>

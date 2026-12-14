@@ -207,7 +207,7 @@ async function pump() {
         if (isV2(j)) {
           const fl = j.flowId ? FL.getFlow(j.flowId) : null;
           // a CSV row came with its own script: it is the draft, straight to the owner (no Claude call)
-          if (j.scriptStep && !j.scriptApproved && j.fixedScript && !j.scriptDraft) { j.scriptDraft = { text: j.fixedScript, own: true, hooks: [], cast: [], sources: [], at: Date.now() }; delete j.fixedScript; const c = parseDraft(j.scriptDraft.text, j.pipeline === PIPELINE.character, RULES.rule('wordsPerMinute')); setStatus(j, 'script_ready', `${j.fromIdea && ID.findRun(j.fromIdea.run)?.agent ? 'the script agent\'s script' : 'your script from the CSV'}: ${c.lines.length} lines, ${c.words} words, ~${c.seconds} s. Read it, change it if you like, then approve it to make the plan`); return; }
+          if (j.scriptStep && !j.scriptApproved && j.fixedScript && !j.scriptDraft) { j.scriptDraft = { text: j.fixedScript, own: true, hooks: [], cast: [], sources: [], at: Date.now() }; delete j.fixedScript; const c = parseDraft(j.scriptDraft.text, j.pipeline === PIPELINE.character, RULES.rule('wordsPerMinute')); setStatus(j, 'script_ready', `${j.fromIdea && ID.findRun(j.fromIdea.run)?.agent ? 'the script agent\'s script' : j.fromIdea ? 'your script from the CSV' : 'your pasted script'}: ${c.lines.length} lines, ${c.words} words, ~${c.seconds} s. Read it, change it if you like, then approve it to make the plan`); return; }
           let narration = j.fixedScript || null;   // a script the owner wrote (CSV import) is said word for word
           if (j.mode === 'own' && j.voiceFile && j.voiceFirst) { jlog(j, 'transcribing your recording so the plan follows it'); const LIBP = settings().libraryPath; narration = (await runCmd(path.join(LIBP, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'), [path.join(ROOT, 'tools', 'transcribe.py'), path.join(ROOT, 'jobs', j.id, j.voiceFile)], { env: { PYTHONIOENCODING: 'utf-8' } })).trim(); }
           const exam = fl && fl.domain === 'exam';
@@ -848,6 +848,16 @@ http.createServer(async (req, res) => {
       const r = ID.findRun(b.run), i = r?.ideas.find(x => x.id === b.id);
       if (!i) return send(res, 404, { error: 'idea not found' }); if (i.jobId) return send(res, 400, { error: 'already approved' });
       return send(res, 200, approveIdea(r, i, b.format === 'long' ? 'long' : b.format === 'short' ? 'short' : i.format, b.pipeline || (r.csv ? i.type : undefined), b.castPick));
+    }
+    if (p === '/api/jobs' && b.mode === 'script') {   // the owner pastes a finished script: it goes to "Script ready" as it is, then the usual plan / video steps
+      const fl = b.flowId ? FL.getFlow(b.flowId) : null; if (!fl && !FL.flows().length) return send(res, 400, { error: 'Create a channel first (Channels > Add a channel).' });
+      const title = String(b.title || '').replace(/\s+/g, ' ').trim().slice(0, 100), script = String(b.script || '').replace(/\r/g, '').trim().slice(0, 20000);
+      if (!title) return send(res, 400, { error: 'Give the video a title first.' });
+      if (script.split(/\s+/).filter(Boolean).length < 8) return send(res, 400, { error: 'Paste the full script (it looks empty or too short).' });
+      const pipeline = b.pipeline === PIPELINE.character ? PIPELINE.character : PIPELINE.classic, format = b.format === 'long' ? 'long' : 'short';
+      const j = createJob({ format, theme: fl ? fl.channel.niche : settings().activeTheme, topic: title, date: today(), flowId: fl ? fl.id : null, mode: 'brief', brief: { title, prompt: `The owner wrote the full script: it is said WORD FOR WORD (see FIXED NARRATION); plan the visuals around it.${b.prompt ? '\nNotes from the owner: ' + String(b.prompt).slice(0, 2000) : ''}` }, pipeline, castPick: Array.isArray(b.castPick) ? b.castPick : [], scriptStep: true, fixedScript: script });
+      note(`${format} "${title}": your pasted script, waiting in Script ready`);
+      return send(res, 200, j);
     }
     if (p === '/api/jobs') { const fl = b.flowId ? FL.getFlow(b.flowId) : null; if (!fl && !FL.flows().length) return send(res, 400, { error: 'Create a channel first (Channels > Add a channel).' }); const mode = b.mode || 'auto'; let topic = b.topic; if (mode === 'auto' && !topic && fl) { if (!fl.topics.length) await FL.researchTopics(fl); topic = fl.topics.shift(); fl.used.push(topic); save(); } if (mode === 'brief' && !topic) topic = b.title; const j = createJob({ format: b.format || 'short', theme: fl ? fl.channel.niche : (b.theme || settings().activeTheme), topic: topic || 'A surprising true story', date: today(), style: b.style || null, flowId: fl ? fl.id : null, mode, brief: mode === 'brief' || b.title || b.prompt ? { title: b.title || '', prompt: b.prompt || '' } : null, draft: mode === 'own', pipeline: b.pipeline, castPick: b.castPick }); if (mode === 'own') { j.voiceFirst = !!b.voiceFirst; save(); } return send(res, 200, j); }
     if (m) {

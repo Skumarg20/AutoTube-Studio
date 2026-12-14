@@ -15,6 +15,9 @@ import * as CN from './lib/connect.js';
 import * as EL from './lib/eleven.js';
 import * as WK from './lib/workers.js';
 import * as ID from './lib/ideas.js';
+import * as SA from './lib/scriptagent.js';
+import * as US from './lib/users.js';
+import * as MAIL from './lib/mail.js';
 import * as OP from './lib/ops.js';
 import * as TN from './lib/tunnel.js';
 import * as CA from './lib/claudeauth.js';
@@ -203,7 +206,7 @@ async function pump() {
         if (isV2(j)) {
           const fl = j.flowId ? FL.getFlow(j.flowId) : null;
           // a CSV row came with its own script: it is the draft, straight to the owner (no Claude call)
-          if (j.scriptStep && !j.scriptApproved && j.fixedScript && !j.scriptDraft) { j.scriptDraft = { text: j.fixedScript, own: true, hooks: [], cast: [], sources: [], at: Date.now() }; delete j.fixedScript; const c = parseDraft(j.scriptDraft.text, j.pipeline === PIPELINE.character, RULES.rule('wordsPerMinute')); setStatus(j, 'script_ready', `your script from the CSV: ${c.lines.length} lines, ${c.words} words, ~${c.seconds} s. Read it, change it if you like, then approve it to make the plan`); return; }
+          if (j.scriptStep && !j.scriptApproved && j.fixedScript && !j.scriptDraft) { j.scriptDraft = { text: j.fixedScript, own: true, hooks: [], cast: [], sources: [], at: Date.now() }; delete j.fixedScript; const c = parseDraft(j.scriptDraft.text, j.pipeline === PIPELINE.character, RULES.rule('wordsPerMinute')); setStatus(j, 'script_ready', `${j.fromIdea && ID.findRun(j.fromIdea.run)?.agent ? 'the script agent\'s script' : 'your script from the CSV'}: ${c.lines.length} lines, ${c.words} words, ~${c.seconds} s. Read it, change it if you like, then approve it to make the plan`); return; }
           let narration = j.fixedScript || null;   // a script the owner wrote (CSV import) is said word for word
           if (j.mode === 'own' && j.voiceFile && j.voiceFirst) { jlog(j, 'transcribing your recording so the plan follows it'); const LIBP = settings().libraryPath; narration = (await runCmd(path.join(LIBP, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'), [path.join(ROOT, 'tools', 'transcribe.py'), path.join(ROOT, 'jobs', j.id, j.voiceFile)], { env: { PYTHONIOENCODING: 'utf-8' } })).trim(); }
           const exam = fl && fl.domain === 'exam';
@@ -442,7 +445,9 @@ function serveFile(req, res, file, any = false) {
   if (!file || file.includes('\0') || (!any && !path.resolve(file).startsWith(ROOT + path.sep)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return send(res, 404, { error: 'not found' });
   const size = fs.statSync(file).size, type = MIME[path.extname(file)] || 'application/octet-stream', range = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
   // a file that vanishes or cannot be read: answer 404 if nothing was sent yet, else end the response (never crash the studio)
-  const stream = opts => fs.createReadStream(file, opts).on('error', () => { if (!res.headersSent) send(res, 404, { error: 'not found' }); else res.destroy(); });
+  // the file is closed when the browser drops the request (a video player does this all the time); an open handle would
+  // stop Windows from replacing the file later (EPERM when the pace fix or a re-render writes it again)
+  const stream = opts => { const s = fs.createReadStream(file, opts).on('error', () => { if (!res.headersSent) send(res, 404, { error: 'not found' }); else res.destroy(); }); res.once('close', () => s.destroy()); return s; };
   if (range) {
     const a = range[1] ? +range[1] : 0, b = range[2] ? Math.min(+range[2], size - 1) : size - 1;
     if (a > b || a >= size) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }); return res.end(); }
@@ -626,9 +631,13 @@ http.createServer(async (req, res) => {
   if (!isLocalReq(req) && !workerReq) {
     if (!OP.loginOn()) { res.writeHead(403); return res.end('AutoTube Studio: this PC only. To open it from other devices, set a password on the server: node tools/set-password.js'); }
     if (await OP.loginRoute(req, res, p, loginBody(req))) return;
-    if (!OP.signedIn(req)) { if (p.startsWith('/api/')) return send(res, 401, { error: 'sign in first' }); res.writeHead(302, { Location: '/login' }); return res.end(); }
+    req.user = OP.signedIn(req);
+    if (!req.user) { if (p.startsWith('/api/')) return send(res, 401, { error: 'sign in first' }); res.writeHead(302, { Location: '/login' }); return res.end(); }
     if (!OP.sameOrigin(req)) { res.writeHead(403); return res.end('blocked: request from another site'); }
-  }
+    // roles (lib/users.js): viewers only look, editors make videos, admins do everything
+    if (!US.allowed(req.user.role, M, p)) { if (p.startsWith('/api/')) return send(res, 403, { error: `Your role (${req.user.role}) cannot do this. Ask an admin.` }); res.writeHead(403); return res.end('Your role cannot open this.'); }
+    if (M === 'POST' && p.startsWith('/api/') && !p.startsWith('/api/worker/')) console.log(`team: ${req.user.email} (${req.user.role}) ${p}`);
+  } else if (!workerReq) req.user = { email: 'this PC', role: 'admin', local: true };
   if (p.startsWith('/api/worker/')) { try { await WK.handle(req, res, p, body, send); } catch (e) { if (!res.headersSent) send(res, e.status || 500, { error: e.message }); } return; }
   try {
     // ---- account connection (OAuth callbacks land here) ----
@@ -719,7 +728,7 @@ http.createServer(async (req, res) => {
     if (p === '/api/state') {
       const jobs = db().jobs.slice(-200).map(({ log, script, ...j }) => ({ ...j, title: script?.title, styles: script?.chapters ? script.chapters.map(c => c.style) : undefined, logTail: (log || []).slice(-1)[0] }));
       const nextOf = f => { try { return FL.nextRun(f); } catch { return null; } };   // one broken channel must not break the whole dashboard
-      return send(res, 200, { flows: FL.flows().map(f => ({ ...f, next: nextOf(f), jobs: db().jobs.filter(j => j.flowId === f.id).length })), packs: PACKS, v2styles: V2STYLES, settings: publicSettings(settings()), themes: db().themes, jobs, activity: activity.slice(0, 40), queues: { writing: writeQ.length + writing, rendering: WK.stats().rendering + WK.stats().waiting }, workers: { ...WK.stats(), token: WK.token(), lan: !!settings().lanWorkers, ips: WK.lanAddresses(), port: PORT }, connections: conn, elevenVoices: EL.voiceOptions(), today: today(), publicUrl: TN.publicUrl(), setup: setupStatus(), problems, limitUntil: limitPause(), health: (() => { const sum = healthNow(); return { services: sum, banner: HEALTH.banner(db().jobs, sum) }; })(), testMode: TEST_MODE, themeList: { exam: themesFor('exam').map(t => ({ slug: t.slug, name: t.name, use: t.use })), history: themesFor('history').map(t => ({ slug: t.slug, name: t.name, use: t.use })) }, ideaRuns: ID.runs().slice(-30).map(r => ({ ...r, ideas: r.ideas.map(i => ({ ...i, jobStatus: i.jobId ? job(i.jobId)?.status : undefined })) })) });
+      return send(res, 200, { flows: FL.flows().map(f => ({ ...f, next: nextOf(f), jobs: db().jobs.filter(j => j.flowId === f.id).length })), packs: PACKS, v2styles: V2STYLES, settings: publicSettings(settings()), themes: db().themes, jobs, activity: activity.slice(0, 40), queues: { writing: writeQ.length + writing, rendering: WK.stats().rendering + WK.stats().waiting }, me: req.user || null, workers: { ...WK.stats(), token: req.user?.role === 'admin' ? WK.token() : undefined, lan: !!settings().lanWorkers, ips: WK.lanAddresses(), port: PORT }, connections: conn, elevenVoices: EL.voiceOptions(), today: today(), publicUrl: TN.publicUrl(), setup: setupStatus(), problems, limitUntil: limitPause(), health: (() => { const sum = healthNow(); return { services: sum, banner: HEALTH.banner(db().jobs, sum) }; })(), testMode: TEST_MODE, themeList: { exam: themesFor('exam').map(t => ({ slug: t.slug, name: t.name, use: t.use })), history: themesFor('history').map(t => ({ slug: t.slug, name: t.name, use: t.use })) }, scriptAgent: Object.fromEntries(FL.flows().map(f => [f.id, SA.configOf(f.id)])), ideaRuns: ID.runs().slice(-30).map(r => ({ ...r, ideas: r.ideas.map(i => ({ ...i, jobStatus: i.jobId ? job(i.jobId)?.status : undefined })) })) });
     }
     if (p === '/api/problems/clear') { problems.length = 0; return send(res, 200, { ok: true }); }
     if (p === '/api/connections') return send(res, 200, await connections(true));
@@ -758,6 +767,8 @@ http.createServer(async (req, res) => {
       }
     }
     if (m && M === 'GET') { const j = job(m[1]); if (!j) return send(res, 404, { error: 'no job' }); return send(res, 200, j.pipeline === PIPELINE.character && j.script && Array.isArray(j.script.chapters) ? { ...j, castHas: Object.fromEntries(castOf(j.script).map(m => [m.id, fs.existsSync(path.join(ROOT, 'jobs', j.id, 'char', 'cast', m.id + '.png'))])), prompts: videoPrompts(j.script), made: madeFiles(j), remaking: remaking.get(j.id) || null } : j); }   // a character video also shows its exact Gemini prompts and every frame, clip and voice made so far
+    if (p === '/api/me' && M === 'GET') return send(res, 200, { ...(req.user || {}), loginOn: OP.loginOn(), team: US.any() });
+    if (p === '/api/users' && M === 'GET') { if (req.user?.role !== 'admin') return send(res, 403, { error: 'admins only' }); return send(res, 200, { users: US.list().map(US.pub), roles: US.ROLES, mail: MAIL.mailReady(), publicUrl: process.env.HS_PUBLIC_URL || TN.publicUrl() || '' }); }
     if (M !== 'POST') return send(res, 404, { error: 'not found' });
     const b = await body(req);
     const em = /^\/api\/eleven\/(key|settings|check|clone-extracted|sample|remove|add-id)$/.exec(p);
@@ -793,7 +804,25 @@ http.createServer(async (req, res) => {
     if (p === '/api/claude/key') { try { return send(res, 200, CA.setKey(b.key)); } catch (e) { return send(res, 400, { error: e.message }); } }
     if (p === '/api/claude/test') return send(res, 200, await CA.test());
     if (p === '/api/ideas') { try { return send(res, 200, ID.startRun(b, note)); } catch (e) { return send(res, 400, { error: e.message }); } }
-    if (p === '/api/ideas/retry') { const r = ID.findRun(b.run); if (!r) return send(res, 404, { error: 'not found' }); db().ideaRuns = ID.runs().filter(x => x !== r); return send(res, 200, ID.startRun({ prompt: r.prompt, flowId: r.flowId, format: r.format, n: r.n }, note)); }
+    if (p === '/api/users') {   // Settings > Team (admins only: lib/users.js allowed())
+      if (req.user?.role !== 'admin') return send(res, 403, { error: 'admins only' });
+      try {
+        if (b.action === 'add') { const u = US.add(b); note(`team: ${u.email} added as ${u.role}`); }
+        else if (b.action === 'update') US.update(b.id, { role: b.role, name: b.name, disabled: b.disabled, password: b.password });
+        else if (b.action === 'remove') US.remove(b.id);
+        else return send(res, 400, { error: 'unknown action' });
+        return send(res, 200, { users: US.list().map(US.pub) });
+      } catch (e) { return send(res, 400, { error: e.message }); }
+    }
+    if (p === '/api/me/password') {   // anyone signed in with an email changes their own password
+      if (!req.user || !req.user.id) return send(res, 400, { error: 'Only a team account (email sign-in) has its own password.' });
+      const u = await US.check(req.user.email, String(b.current || '')); if (!u) return send(res, 400, { error: 'The current password is wrong.' });
+      try { US.update(u.id, { password: b.password }); } catch (e) { return send(res, 400, { error: e.message }); }
+      return send(res, 200, { ok: true, note: 'Password changed. Sign in again on your other devices.' });
+    }
+    if (p === '/api/script-agent') { try { return send(res, 200, SA.setConfig(b.flowId, b)); } catch (e) { return send(res, 400, { error: e.message }); } }
+    if (p === '/api/script-agent/run') { if (!FL.getFlow(b.flowId)) return send(res, 404, { error: 'channel not found' }); SA.runFor(b.flowId, { note, n: b.n }).catch(e => note('script agent: ' + e.message)); return send(res, 200, { ok: true }); }
+    if (p === '/api/ideas/retry') { const r = ID.findRun(b.run); if (!r) return send(res, 404, { error: 'not found' }); db().ideaRuns = ID.runs().filter(x => x !== r); if (r.agent) { SA.runFor(r.flowId, { note, n: r.n }).catch(e => note('script agent: ' + e.message)); return send(res, 200, { ok: true }); } return send(res, 200, ID.startRun({ prompt: r.prompt, flowId: r.flowId, format: r.format, n: r.n }, note)); }
     if (p === '/api/ideas/delete') { db().ideaRuns = ID.runs().filter(x => x.id !== b.run); save(); return send(res, 200, { ok: true }); }
     if (p === '/api/ideas/remove') {   // one idea; with video: true its video goes too
       const r = ID.findRun(b.run), i = r?.ideas.find(x => x.id === b.id); if (!i) return send(res, 404, { error: 'idea not found' });
@@ -976,6 +1005,8 @@ http.createServer(async (req, res) => {
 }).listen(PORT, process.env.HS_HOST || (settings().lanWorkers || OP.loginOn() ? '0.0.0.0' : '127.0.0.1'), () => { note(`AutoTube Studio running: http://localhost:${PORT}` + (OP.loginOn() ? ' (other devices: sign in with the dashboard password)' : '')); OP.startHousekeeping(note); TN.startTunnel(PORT, note, OP.loginOn); connections(true).catch(() => {}); pump(); if (WORKER) WK.startLocal(PORT); });
 WK.init({ setStatus, jlog, onRendered, note });
 ID.recover();
+OP.setPublicBase(() => process.env.HS_PUBLIC_URL || TN.publicUrl());   // reset links point here (lib/ops.js /forgot)
+if (WORKER) SA.start(note);   // the daily script agent (lib/scriptagent.js)
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'exit']) process.on(sig, () => { try { save(); } catch {} TN.stopTunnel(); WK.stopLocal(); if (sig !== 'exit') process.exit(0); });
 // one bad request or a failed background step must not take the whole studio down (the supervisor restarts it if it does die)
 process.on('unhandledRejection', e => note('error (kept running): ' + String(e && e.stack || e).slice(0, 400)));

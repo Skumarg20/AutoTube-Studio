@@ -5,6 +5,8 @@ config/settings.json
 config/youtube_client.json
 config/instagram.json
 config/google-service-account.json
+config/users.json
+config/users.json.tmp
 **/youtube_token.json
 **/youtube_client.json
 !config/youtube_client.example.json

@@ -107,15 +107,29 @@ Pick one way:
 - **Remote Desktop**: no change needed. The dashboard opens only on the VM itself (the safest choice).
 - **Tailscale (recommended for the phone)**:
   1. Install Tailscale on the VM and on your phone and laptop.
-  2. On the VM, run `node tools\set-password.js` and restart the studio.
+  2. On the VM, make your account: `node tools\users.js add you@company.com admin` (see Team sign-in below).
   3. Open `http://<vm-tailscale-name>:4747` and sign in.
 - **Public internet**: only behind HTTPS, for example a Cloudflare Tunnel or a reverse proxy with a certificate, and with the password set. Never open port 4747 itself to the internet: plain http sends the password unencrypted.
 
-How the password works:
-- Only a scrypt hash of it is stored.
+### Team sign-in (email + role)
+Every person signs in with their own email and password. Make the first admin on the VM:
+```
+node tools\users.js add you@company.com admin
+```
+Then add the others in the dashboard under **Settings > Team**, or with `node tools\users.js` (`list`, `add`, `role`, `password`, `off`, `on`, `remove`).
+
+| Role | Can do |
+|---|---|
+| admin | everything: settings, keys, connections, channels, rules, team, deleting |
+| editor | ideas and the script agent, scripts, plans, cast, videos (approve, reject, remake), library |
+| viewer | look only |
+
+- The VM itself (localhost) is always admin.
+- Accounts live in `config\users.json` (scrypt hashes only; never in Git).
+- A sign-in lasts 30 days. A new password, a role change or turning an account off signs that person out at once.
 - 5 wrong tries lock that address for 15 minutes.
-- A sign-in lasts 30 days.
-- `node tools\set-password.js` changes it and signs every device out. Add `--off` to remove it.
+- **Forgot password**: the sign-in page sends a one-time link by email (works once, for 30 minutes). It needs `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `SMTP_FROM` in `config\.env` (Gmail: `smtp.gmail.com`, port 465, a Google app password). The link uses the public link or `HS_PUBLIC_URL`. Without email, an admin sets a new password in Settings > Team.
+- The old single password (`node tools\set-password.js`) still works while no team account exists.
 
 ## 9. The laptop
 - Stop the studio on the laptop. If it started with Windows there, run `deploy\uninstall-autostart.ps1` on the laptop too.

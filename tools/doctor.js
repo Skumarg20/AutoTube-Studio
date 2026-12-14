@@ -63,7 +63,8 @@ if (WIN) {
 
 // --- settings ---
 S.workerToken ? out('PASS', 'worker token', 'set') : out('WARN', 'worker token', 'not set yet (made on first start)');
-loginOn() ? out('PASS', 'dashboard login', 'password set: other devices must sign in') : out('PASS', 'dashboard login', 'no password: the dashboard opens only on the VM itself (run tools/set-password.js to use it from your laptop/phone)');
+{ const US = await import('../lib/users.js'), L = US.list().filter(u => !u.disabled); L.length ? out('PASS', 'dashboard login', `team sign-in: ${L.length} account(s), ${L.filter(u => u.role === 'admin').length} admin`) : loginOn() ? out('WARN', 'dashboard login', 'only the old shared password: add team accounts with email (node tools/users.js add <email> admin)') : out('PASS', 'dashboard login', 'no accounts: the dashboard opens only on the VM itself (add one: node tools/users.js add <email> admin)'); }
+{ const MAIL = await import('../lib/mail.js'); MAIL.mailReady() ? out('PASS', 'email (forgot password)', `SMTP ${process.env.SMTP_HOST}`) : out('WARN', 'email (forgot password)', 'not set up: SMTP_HOST / SMTP_FROM in config/.env (without it an admin resets passwords in Settings > Team)'); }
 try { const r = await fetch(`http://127.0.0.1:${+process.env.PORT || 4747}/healthz`, { signal: AbortSignal.timeout(3000) }); const h = await r.json(); out('PASS', 'studio running', `up ${h.uptimeMin} min${h.claudeLimitUntil ? ', waiting for Claude limit reset at ' + h.claudeLimitUntil : ''}`); }
 catch { out('WARN', 'studio running', 'not running right now (start it, or install auto-start)'); }
 

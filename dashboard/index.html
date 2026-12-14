@@ -623,7 +623,7 @@ const thumb = j => j.files?.thumb ? `/${j.files.thumb}?${j.updatedAt}` : '';
 const TABS = [['desk', 'Today'], ['ideas', 'Ideas'], ['log', 'Videos'], ['calendar', 'Calendar'], ['channels', 'Channels'], ['looks', 'Looks'], ['library', 'Library'], ['costs', 'Costs'], ['rules', 'Rules'], ['services', 'Services'], ['settings', 'Settings']];
 function chrome() {
   const n = S ? S.jobs.filter(needsYou).length : 0, ni = S ? (S.ideaRuns || []).flatMap(r => r.ideas).filter(i => i.status === 'new').length : 0;
-  $('#dock').innerHTML = TABS.map(([k, l]) => `<button title="${l}" aria-label="${l}" class="${tab === k && !openId ? 'on' : ''}" onclick="go('${k}')" ${tab === k && !openId ? 'aria-current="page"' : ''}>${ic(k)}${l}${k === 'log' && n ? `<span class="badge">${n}</span>` : ''}${k === 'ideas' && ni ? `<span class="badge">${ni}</span>` : ''}</button>`).join('');
+  $('#dock').innerHTML = TABS.filter(([k]) => !S || isAdmin() || !['channels', 'rules', 'services', 'costs'].includes(k)).map(([k, l]) => `<button title="${l}" aria-label="${l}" class="${tab === k && !openId ? 'on' : ''}" onclick="go('${k}')" ${tab === k && !openId ? 'aria-current="page"' : ''}>${ic(k)}${l}${k === 'log' && n ? `<span class="badge">${n}</span>` : ''}${k === 'ideas' && ni ? `<span class="badge">${ni}</span>` : ''}</button>`).join('');
   if (!S) return;
   const q = S.queues, busy = q.writing + q.rendering;
   $('#status').innerHTML = busy ? `<span class="spin"></span>${[q.rendering && `Making ${q.rendering}`, q.writing && `writing ${q.writing}`].filter(Boolean).join(', ')}` : `<i style="width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block"></i>Studio idle`;
@@ -1672,6 +1672,21 @@ async function rulesReset() {
 // the subtitle look a video starts from (Rules > Subtitles), for the plan preview
 function capDefaults() { const r = (S && S.settings && S.settings.rules) || {}; return { style: r.capStyle || 'word', position: r.capPosition || 'low', size: r.capSize || 'm', font: r.capFont || 'barlow', color: r.capColor || 'yellow', words: String(r.capWords || 3), text: r.capText || 'white', outline: r.capOutline || 'thick', box: r.capBox || 'none', case: r.capCase || 'upper', anim: r.capAnim || 'pop' }; }
 
+// ---- Ideas > Script agent: fresh scripts every day, never the same twice (lib/scriptagent.js) ----
+function agentPanel() {
+  const F = S.flows || [], A = S.scriptAgent || {};
+  const row = f => { const c = A[f.id] || {}; return `<div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap">
+    <b style="min-width:160px">${esc(f.name)}</b>
+    <label class="f" style="margin:0">Every day<select onchange="agentSet('${f.id}',{on:this.value==='1'})"><option value="0" ${c.on ? '' : 'selected'}>Off</option><option value="1" ${c.on ? 'selected' : ''}>On</option></select></label>
+    <label class="f" style="margin:0">At<input type="time" value="${esc(c.time || '07:00')}" onchange="agentSet('${f.id}',{time:this.value})"></label>
+    <label class="f" style="margin:0">Scripts a day<select onchange="agentSet('${f.id}',{perDay:+this.value})">${[3, 4, 5, 6, 8, 10].map(n => `<option ${+(c.perDay || 5) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <button class="btn" onclick="agentRun('${f.id}',this)">Write now</button>${c.lastDay ? `<span class="note">last: ${esc(c.lastDay)}</span>` : ''}</div>`; };
+  return `<div class="panel stack" style="--i:1;max-width:900px;margin-top:18px"><h2 class="h2">Script agent</h2>
+    <p class="note" style="margin:0">Every day Claude researches what is happening this week and writes fresh, bold Short scripts (skits, parodies, POV, debates and more, a different format each time). Each comes with its full script. It remembers every script it ever wrote, approved or not, and never repeats one.</p>
+    ${F.map(row).join('')}</div>`;
+}
+async function agentSet(flowId, c) { try { await api('/api/script-agent', { flowId, ...c }); toast('Saved'); await refresh(true); } catch (e) { uiAlert(e.message); } }
+async function agentRun(flowId, btn) { btn.disabled = true; try { await api('/api/script-agent/run', { flowId }); toast('The script agent is writing. The scripts show up below in a few minutes.'); await refresh(true); } catch (e) { uiAlert(e.message); btn.disabled = false; } }
 function viewIdeas() {
   const F = S.flows || [], R = (S.ideaRuns || []).slice().reverse();
   if (!F.length) return pagehead('Ideas', 'Give a prompt. Claude researches and suggests titles for a channel.') + firstRun();
@@ -1699,7 +1714,7 @@ function viewIdeas() {
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="mono">${k + 1}</span><span class="chip ${fmt === 'long' ? 'work' : 'need'}">${fmt === 'long' ? 'Long video' : 'Short'}</span>${state}</div>
       <h3 class="h3" style="margin:0">${esc(i.title)}</h3>
       ${i.hook ? `<p class="note" style="margin:0"><b>Hook:</b> ${esc(i.hook)}</p>` : ''}${i.angle ? `<p style="margin:0">${esc(i.angle)}</p>` : ''}${i.why ? `<p class="note" style="margin:0"><b>Why now:</b> ${esc(i.why)}</p>` : ''}
-      ${src}${choose}<div class="acts">${acts}<button class="btn ghost" onclick="ideaRemove('${r.id}','${i.id}',${done && i.jobId ? 1 : 0})">Delete</button></div></div>`;
+      ${i.script ? `<details><summary class="note" style="cursor:pointer">Read the full script (${i.script.split('\n').length} lines)</summary><pre style="white-space:pre-wrap;margin:8px 0 0;font:inherit">${esc(i.script)}</pre></details>` : ''}${src}${choose}<div class="acts">${acts}<button class="btn ghost" onclick="ideaRemove('${r.id}','${i.id}',${done && i.jobId ? 1 : 0})">Delete</button></div></div>`;
   };
   const run = r => {
     const status = r.status === 'researching' ? `<span class="chip work"><span class="spin"></span>Claude is researching (a few minutes)</span>`
@@ -1709,7 +1724,7 @@ function viewIdeas() {
       <div class="acts">${status}<button class="btn ghost" onclick="uiConfirm('Remove this list of ideas?', 'The titles in it are removed. Videos already made from them stay.', 'Remove', 'danger').then(y => y && ideaAct('delete','${r.id}'))">Remove</button></div></div>`;
     return `<div class="panel stack" style="max-width:900px">${head}${r.status === 'failed' ? `<p class="err">${esc(r.error || '')}</p>` : ''}${r.ideas.length ? `<div class="stack">${r.ideas.map((i, k) => card(r, i, k)).join('')}</div>` : ''}</div>`;
   };
-  return pagehead('Ideas', 'Give a prompt. Claude researches and suggests titles. Approve a title and Claude researches it and writes the plan; you approve the plan, then the finished video, then it is uploaded.') + form + csvPanel() + (R.length ? `<div class="stack" style="--i:2;margin-top:18px">${R.map(run).join('')}</div>` : '');
+  return pagehead('Ideas', 'Give a prompt. Claude researches and suggests titles. Approve a title and Claude researches it and writes the plan; you approve the plan, then the finished video, then it is uploaded.') + form + agentPanel() + csvPanel() + (R.length ? `<div class="stack" style="--i:2;margin-top:18px">${R.map(run).join('')}</div>` : '');
 }
 async function delJob(j = openJob) { if (!(await uiConfirm('Delete this video?', 'It is removed from the studio for good.' + (j.status === 'published' ? ' The copy on YouTube stays there.' : ''), 'Delete', 'danger'))) return;
   const idea = j.fromIdea && (await ask({ title: 'Also delete its idea?', msg: 'Keep the idea if you may want to make this video again later.', ok: 'Delete the idea too', cancel: 'Keep the idea', tone: 'danger' }));
@@ -2158,10 +2173,41 @@ async function claudeAct(a, btn) {
     if (a === 'test') { btn.disabled = true; btn.textContent = 'Testing...'; const r = await api('/api/claude/test', {}); loadClaude(true, r.ok ? `Working: Claude answered in ${r.seconds} s.` : 'Not working: ' + esc(r.error || 'no answer')); }
   } catch (e) { uiAlert(e.message); if (btn) { btn.disabled = false; btn.textContent = 'Test the connection'; } }
 }
+// ---- team sign-in (lib/users.js): who is signed in, own password, and (admins) the team list ----
+const ME = () => S.me || { role: 'admin', email: 'this PC', local: true };
+const isAdmin = () => ME().role === 'admin';
+let TEAM = null;
+function accountPanel() {
+  const m = ME();
+  return `<div class="panel stack" style="--i:0;margin-bottom:18px;max-width:900px"><h2 class="h2">My account</h2>
+    <p style="margin:0">Signed in as <b>${esc(m.email)}</b> · role <b>${esc(m.role)}</b>${m.local ? ' (this PC: always admin)' : ''}</p>
+    ${m.id ? `<div class="grid2" style="gap:12px"><label class="f">Current password<input type="password" id="pwCur" autocomplete="current-password"></label><label class="f">New password (10+ characters)<input type="password" id="pwNew" autocomplete="new-password"></label></div><div class="acts"><button class="btn" onclick="myPw()">Change my password</button><a class="btn ghost" href="/logout">Sign out</a></div>` : (m.local ? '' : '<div class="acts"><a class="btn ghost" href="/logout">Sign out</a></div>')}</div>`;
+}
+async function myPw() { try { const r = await api('/api/me/password', { current: $('#pwCur').value, password: $('#pwNew').value }); await uiAlert(r.note); location.href = '/login'; } catch (e) { uiAlert(e.message); } }
+function teamPanel() {
+  if (!isAdmin()) return '';
+  if (!TEAM) { setTimeout(async () => { try { TEAM = await (await fetch('/api/users')).json(); render(true); } catch {} }, 0); return ''; }
+  const roleSel = (v, on) => `<select ${on}>${Object.keys(TEAM.roles).map(r => `<option value="${r}" ${v === r ? 'selected' : ''}>${r}</option>`).join('')}</select>`;
+  const row = u => `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;${u.disabled ? 'opacity:.5' : ''}"><b style="min-width:220px">${esc(u.email)}</b><span class="note" style="min-width:110px">${esc(u.name || '')}</span>
+    ${roleSel(u.role, `onchange="teamDo({action:'update',id:'${u.id}',role:this.value})"`)}
+    <button class="btn ghost" onclick="teamPw('${u.id}','${esc(u.email)}')">New password</button>
+    <button class="btn ghost" onclick="teamDo({action:'update',id:'${u.id}',disabled:${!u.disabled}})">${u.disabled ? 'Turn on' : 'Turn off'}</button>
+    <button class="btn ghost" onclick="uiConfirm('Remove ${esc(u.email)}?', 'They can no longer sign in.', 'Remove', 'danger').then(y => y && teamDo({action:'remove',id:'${u.id}'}))">Remove</button>
+    <span class="note">${u.lastLogin ? 'last sign-in ' + new Date(u.lastLogin).toLocaleString() : 'never signed in'}</span></div>`;
+  return `<div class="panel stack" style="--i:0;margin-bottom:18px;max-width:900px"><h2 class="h2">Team</h2>
+    <p class="note" style="margin:0">People who open the studio from other devices sign in with their email and password. <b>Admin</b>: everything. <b>Editor</b>: ideas, scripts, plans, videos (approve, reject, remake), cast and library; no settings, keys, channels or deleting. <b>Viewer</b>: can only look. This PC is always admin.</p>
+    <p class="note" style="margin:0">Forgot password: ${TEAM.mail ? (TEAM.publicUrl ? 'people can reset it themselves from the sign-in page (a link by email).' : 'email is set up, but the studio has no public address for the link yet (public link off; set HS_PUBLIC_URL).') : 'email is not set up (SMTP_* in config/.env), so an admin sets a new password here (New password).'}</p>
+    ${TEAM.users.length ? TEAM.users.map(row).join('') : '<p class="note" style="margin:0">No team accounts yet. The first one should be an admin.</p>'}
+    <div class="grid2" style="gap:12px;grid-template-columns:2fr 1.3fr 1fr 1.6fr"><label class="f">Email<input type="email" id="tEmail"></label><label class="f">Name<input id="tName"></label><label class="f">Role${roleSel(TEAM.users.length ? 'editor' : 'admin', 'id="tRole"')}</label><label class="f">Password (10+)<input type="password" id="tPw" autocomplete="new-password"></label></div>
+    <div class="acts"><button class="btn cta" onclick="teamDo({action:'add',email:$('#tEmail').value,name:$('#tName').value,role:$('#tRole').value,password:$('#tPw').value})">Add person</button></div></div>`;
+}
+async function teamDo(b) { try { TEAM = { ...TEAM, ...(await api('/api/users', b)) }; toast('Saved'); render(true); } catch (e) { uiAlert(e.message); } }
+async function teamPw(id, email) { const pw = prompt('New password for ' + email + ' (10+ characters):'); if (pw) teamDo({ action: 'update', id, password: pw }); }
 function viewSettings() {
+  if (!isAdmin()) return pagehead('Account', 'Your sign-in.') + accountPanel();
   const s = S.settings;
   setTimeout(() => loadClaude(), 0);
-  return pagehead('Settings', 'Studio-wide defaults. Each channel has its own schedule, look and accounts.') + `<div class="panel stack" id="claudePanel" style="--i:0;margin-bottom:18px"><h2 class="h2">Claude</h2><p class="note" style="margin:0"><span class="spin"></span> Checking the Claude connection...</p></div><div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));align-items:start">
+  return pagehead('Settings', 'Studio-wide defaults. Each channel has its own schedule, look and accounts.') + accountPanel() + teamPanel() + `<div class="panel stack" id="claudePanel" style="--i:0;margin-bottom:18px"><h2 class="h2">Claude</h2><p class="note" style="margin:0"><span class="spin"></span> Checking the Claude connection...</p></div><div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));align-items:start">
    <div class="panel stack" style="--i:1"><h2 class="h2">Production</h2>
      <label class="f">Default narrator<select data-k="voice">${voiceOpts(s.voice)}</select></label>
      <label class="f">Speaking speed <small>1 is normal. Slightly under 1 sounds calmer.</small><input data-k="voiceSpeed" type="number" step="0.01" min="0.8" max="1.2" value="${s.voiceSpeed}" style="max-width:140px"></label>
@@ -2538,7 +2584,7 @@ let jobErrAt = {};   // open video's reload keeps failing: tell once a minute pe
 async function refresh0(force) {
   try { S = await pollState(); pollFails = 0; netLost(false); } catch { if (++pollFails >= 2) netLost(true); return; }
   // list pages redraw on what they show (status, files, step), not on every small progress tick
-  const sig = JSON.stringify([JSON.stringify(S.health && S.health.banner), S.jobs.map(j => { const P = j.progress || {}; return [j.id, j.status, j.title, j.files && j.files.video, j.files && j.files.thumb, P.stage, P.done, !!P.waiting, j.issue && j.issue.code, Math.floor(stuckFor(j) / 10), (j.lease || ['rendering', 'writing', 'researching'].includes(j.status)) ? 0 : j.updatedAt]; }), tab === 'services' ? JSON.stringify(S.health && S.health.services) : '', (S.flows || []).map(f => [f.id, f.enabled, f.next && f.next.start, f.topics.length, f.jobs]), S.queues, (S.activity || [])[0], S.settings, (S.ideaRuns || []).map(r => [r.id, r.status, r.ideas.map(i => i.status + (i.jobStatus || ''))])]);
+  const sig = JSON.stringify([JSON.stringify(S.health && S.health.banner), S.jobs.map(j => { const P = j.progress || {}; return [j.id, j.status, j.title, j.files && j.files.video, j.files && j.files.thumb, P.stage, P.done, !!P.waiting, j.issue && j.issue.code, Math.floor(stuckFor(j) / 10), (j.lease || ['rendering', 'writing', 'researching'].includes(j.status)) ? 0 : j.updatedAt]; }), tab === 'services' ? JSON.stringify(S.health && S.health.services) : '', (S.flows || []).map(f => [f.id, f.enabled, f.next && f.next.start, f.topics.length, f.jobs]), S.queues, (S.activity || [])[0], S.settings, (S.ideaRuns || []).map(r => [r.id, r.status, r.ideas.map(i => i.status + (i.jobStatus || ''))]), JSON.stringify(S.scriptAgent || {})]);
   const changed = sig !== lastSig; lastSig = sig;
   if (force === true) return render();
   const typing = document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);

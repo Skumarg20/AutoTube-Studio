@@ -40,6 +40,8 @@ You don't need a camera, a face, an editor or a designer. You tell the studio wh
 |---|---|---|
 | 📺 | **Many channels, one studio** | Run history, education, facts, stories, ads and more from a single dashboard |
 | 💡 | **Ideas from a prompt** | Type "kitchen myths that science disproves" and get researched title ideas, each marked Short or Long |
+| ✍️ | **Daily script agent** | Every day it researches the week's moments and trends and writes fresh Short scripts in a new format each time (skits, parodies, POV, debates). It remembers every script and never repeats one |
+| 👥 | **Team sign-in** | Each person signs in with their email; roles admin, editor and viewer; forgotten passwords reset by email |
 | 📈 | **Learns from your channel** | Reads your YouTube views and engagement and suggests more of what already works for you |
 | 🗓️ | **Month planner** | Plan a full month (for example 4 Shorts a day). Change any title, day, time or theme from the calendar. Each video is researched and made fresh on its day |
 | 🎨 | **55 animation themes** | Whiteboard, newsreel, map, comic, paper-cut, investigation board and many more, mixed per chapter by content |
@@ -49,7 +51,7 @@ You don't need a camera, a face, an editor or a designer. You tell the studio wh
 | ✅ | **Approval at every step** | Approve, edit, remake, reject or publish now, from the Videos page |
 | 🖼️ | **Thumbnails and captions** | Thumbnail made for every video, captions burned in (optional) |
 | 📤 | **Auto upload** | YouTube upload with title, description, tags and scheduled publish time (Instagram and Facebook uploaders included) |
-| 🖥️ | **Server mode** | Run it 24×7 on a Windows server with a password-protected dashboard you can open from your phone |
+| 🖥️ | **Server mode** | Run it 24×7 on a Windows server with a sign-in protected dashboard you can open from your phone |
 | ⚡ | **Extra render PCs** | A second computer can help render videos faster |
 | 💾 | **Safe by design** | Daily backups, auto clean-up of old work files, a health check page and a pre-flight "doctor" check |
 
@@ -314,7 +316,7 @@ autotube-studio/
 |---|---|
 | Start the studio | `start.cmd` or `node server.js` |
 | Check the computer is ready | `node tools\doctor.js` |
-| Set a dashboard password | `node tools\set-password.js` |
+| Add a team account | `node tools\users.js add you@company.com admin` |
 | Is it running? | open `http://localhost:4747/healthz` |
 | Stop it | `deploy\stop-studio.ps1` |
 | Build an installer for another PC | `deploy\make-release.ps1` |

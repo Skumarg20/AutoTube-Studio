@@ -1601,7 +1601,7 @@ function csvRead(file) {
 }
 // ---- Ideas / Make: paste a finished script; it waits in "Script ready" as it is, then plan -> video as usual ----
 const SCRIPT_HELP = 'One spoken line per row. Character video: start each row with who says it, e.g. "Sneha: Haan, aa gaya." and "Narrator: ..." for the voice-over. Normal video: just the lines.';
-function scriptPanel(open = false) {
+function pasteScriptPanel(open = false) {
   const F = S.flows || [], o = (v, l, cur) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${l}</option>`;
   return `<details class="panel stack" style="--i:1;max-width:900px;margin-top:18px" ${open ? 'open' : ''}><summary><b>Paste your own script</b> <small class="note">it is said word for word; then the plan and the video are made as usual</small></summary>
     <div class="grid2" style="gap:14px;margin-top:8px"><label class="f">Channel<select id="psFlow">${F.map(f => o(f.id, esc(f.name), '')).join('')}</select></label>
@@ -1747,7 +1747,7 @@ function viewIdeas() {
       <div class="acts">${status}<button class="btn ghost" onclick="uiConfirm('Remove this list of ideas?', 'The titles in it are removed. Videos already made from them stay.', 'Remove', 'danger').then(y => y && ideaAct('delete','${r.id}'))">Remove</button></div></div>`;
     return `<div class="panel stack" style="max-width:900px">${head}${r.status === 'failed' ? `<p class="err">${esc(r.error || '')}</p>` : ''}${r.ideas.length ? `<div class="stack">${r.ideas.map((i, k) => card(r, i, k)).join('')}</div>` : ''}</div>`;
   };
-  return pagehead('Ideas', 'Give a prompt. Claude researches and suggests titles. Approve a title and Claude researches it and writes the plan; you approve the plan, then the finished video, then it is uploaded.') + form + scriptPanel() + agentPanel() + csvPanel() + (R.length ? `<div class="stack" style="--i:2;margin-top:18px">${R.map(run).join('')}</div>` : '');
+  return pagehead('Ideas', 'Give a prompt. Claude researches and suggests titles. Approve a title and Claude researches it and writes the plan; you approve the plan, then the finished video, then it is uploaded.') + form + pasteScriptPanel() + agentPanel() + csvPanel() + (R.length ? `<div class="stack" style="--i:2;margin-top:18px">${R.map(run).join('')}</div>` : '');
 }
 async function delJob(j = openJob) { if (!(await uiConfirm('Delete this video?', 'It is removed from the studio for good.' + (j.status === 'published' ? ' The copy on YouTube stays there.' : ''), 'Delete', 'danger'))) return;
   const idea = j.fromIdea && (await ask({ title: 'Also delete its idea?', msg: 'Keep the idea if you may want to make this video again later.', ok: 'Delete the idea too', cancel: 'Keep the idea', tone: 'danger' }));
@@ -1775,7 +1775,7 @@ const M_MODES = () => [['auto', '01', 'Claude does everything', 'Researches the 
 function viewMake() {
   const F = S.flows || [];
   if (!F.length) return pagehead('Make', 'Make one video now.') + firstRun();
-  if (createMode === 'script') return pagehead('Make a video', 'One video outside the daily schedule.') + `<div class="modes" style="--i:1">${M_MODES().map(([k, n, t, dd]) => `<button class="mode ${createMode === k ? 'on' : ''}" onclick="createMode='${k}';render(true)" aria-pressed="${createMode === k}"><div class="n">${n}</div><b>${t}</b><span>${dd}</span></button>`).join('')}</div>` + scriptPanel(true);
+  if (createMode === 'script') return pagehead('Make a video', 'One video outside the daily schedule.') + `<div class="modes" style="--i:1">${M_MODES().map(([k, n, t, dd]) => `<button class="mode ${createMode === k ? 'on' : ''}" onclick="createMode='${k}';render(true)" aria-pressed="${createMode === k}"><div class="n">${n}</div><b>${t}</b><span>${dd}</span></button>`).join('')}</div>` + pasteScriptPanel(true);
   const form = createMode === 'auto' ? `<label class="f">Topic <small>Leave it empty and Claude takes the next researched topic for this channel.</small><input id="cTopic" placeholder="The fall of Vijayanagara"></label>`
     : createMode === 'brief' ? `<label class="f">Title <small>Used exactly as written.</small><input id="cTitle" maxlength="100" placeholder="The day salt beat the British Empire"></label><label class="f">Brief <small>What to cover, the angle, people and facts to include, anything to avoid.</small><textarea id="cPrompt" rows="5"></textarea></label>`
     : `<label class="f">Title or topic<input id="cTitle" placeholder="My trip to Hampi"></label><label class="f">What should it say? <small>Optional. Claude builds the story around your photos, clips and voice.</small><textarea id="cPrompt" rows="4"></textarea></label><label class="check"><input type="checkbox" class="sw" id="cVF"> I'll upload my own narration. Follow it word for word.</label>`;

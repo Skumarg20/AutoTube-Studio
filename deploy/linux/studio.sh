@@ -45,6 +45,10 @@ case "$1" in
       --cpus "${AUTOTUBE_CPUS:-10}" --memory "${AUTOTUBE_MEM:-20g}" --shm-size 2g \
       --log-opt max-size=20m --log-opt max-file=3 \
       "$IMAGE" node server.js
+    # behind a reverse proxy in another Docker network (e.g. Caddy for https://radar.margbooks.com/autotube-studio):
+    # AUTOTUBE_DOCKER_NET=<that network> in config/.env; the proxy then reaches the studio as http://$NAME:$PORT
+    NET=$(grep -E '^AUTOTUBE_DOCKER_NET=' "$STUDIO/config/.env" 2>/dev/null | tail -1 | cut -d= -f2 | tr -d '\r ')
+    if [ -n "$NET" ]; then docker network connect "$NET" "$NAME" && echo "joined network $NET"; fi
     echo "started $NAME on $PUBLISH" ;;
   stop) docker stop "$NAME" ;;
   restart) docker restart "$NAME" ;;

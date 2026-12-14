@@ -17,6 +17,7 @@ import * as WK from './lib/workers.js';
 import * as ID from './lib/ideas.js';
 import * as SA from './lib/scriptagent.js';
 import * as US from './lib/users.js';
+import * as BP from './lib/basepath.js';
 import * as MAIL from './lib/mail.js';
 import * as OP from './lib/ops.js';
 import * as TN from './lib/tunnel.js';
@@ -621,6 +622,8 @@ function dropJob(j, withIdea) {
 try { for (const j of db().jobs) if (j.pipeline === PIPELINE.character && j.castOk) for (const m of castOf(j.script)) if (j.castOk[m.id] === castKey(m)) CL.saveFromJob(j, m); save(); } catch (e) { console.log('characters: ' + e.message); }
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'), p = u.pathname, M = req.method;
+  // behind a path of another site (Caddy: radar.margbooks.com/autotube-studio): links, redirects and the cookie get the path back
+  const basePre = BP.prefixOf(req); if (basePre) BP.wrap(res, basePre);
   // other PCs may only reach the worker API and job files, and only with the worker token; the dashboard stays private to this PC
   // other devices: render workers use the worker token; people use the dashboard password (node tools/set-password.js)
   if (p === '/healthz') { const lp = limitPause(); return send(res, 200, { ok: true, uptimeMin: Math.round(process.uptime() / 60), freeGB: OP.freeGB(), claudeLimitUntil: lp ? new Date(lp).toISOString() : null, publicUrl: isLocalReq(req) ? TN.publicUrl() : undefined }); }

@@ -20,6 +20,7 @@ import * as US from './lib/users.js';
 import * as BP from './lib/basepath.js';
 import * as MAIL from './lib/mail.js';
 import * as OP from './lib/ops.js';
+import * as AN from './lib/appname.js';
 import * as TN from './lib/tunnel.js';
 import * as CA from './lib/claudeauth.js';
 import * as KB from './lib/kb.js';
@@ -442,6 +443,15 @@ function inside(base, rel) {
   const b = path.resolve(base), f = path.resolve(b, r.replace(/^[\\/]+/, ''));
   return f.startsWith(b + path.sep) ? f : null;
 }
+// the dashboard with the studio's own name and logo (data/brand, lib/appname.js)
+function sendDashboard(res) {
+  const b = AN.brand(), mark = b.logoDark ? `<img src="/brand/logo-white.png" alt="${b.name.replace(/[<>&"]/g, '')}" class="brandlogo dark">${b.logo ? '<img src="/brand/logo.png" alt="" class="brandlogo light">' : ''}${b.short ? `<span class="brandshort">${b.short.replace(/[<>&]/g, '')}</span>` : ''}` : b.name.replace(/[<>&]/g, '');
+  let html = fs.readFileSync(path.join(ROOT, 'dashboard', 'index.html'), 'utf8');
+  html = html.replace('<span class="tallydot" id="tdot"></span>AutoTube Studio</button>', `<span class="tallydot" id="tdot"></span>${mark}</button>`)
+    .replace('</style>', '.brandlogo{height:26px;width:auto;display:block}.brandlogo.light{display:none}[data-theme="light"] .brandlogo.light{display:block}[data-theme="light"] .brandlogo.dark:not(:only-of-type){display:none}.brandshort{font-weight:600;opacity:.85}</style>')
+    .replaceAll('AutoTube Studio', b.name.replace(/[<>&"'`$\\]/g, ''));
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }); res.end(html);
+}
 function serveFile(req, res, file, any = false) {
   if (!file || file.includes('\0') || (!any && !path.resolve(file).startsWith(ROOT + path.sep)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return send(res, 404, { error: 'not found' });
   const size = fs.statSync(file).size, type = MIME[path.extname(file)] || 'application/octet-stream', range = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
@@ -627,6 +637,7 @@ http.createServer(async (req, res) => {
   // other PCs may only reach the worker API and job files, and only with the worker token; the dashboard stays private to this PC
   // other devices: render workers use the worker token; people use the dashboard password (node tools/set-password.js)
   if (p === '/healthz') { const lp = limitPause(); return send(res, 200, { ok: true, uptimeMin: Math.round(process.uptime() / 60), freeGB: OP.freeGB(), claudeLimitUntil: lp ? new Date(lp).toISOString() : null, publicUrl: isLocalReq(req) ? TN.publicUrl() : undefined }); }
+  if (p === '/brand/logo.png' || p === '/brand/logo-white.png') return serveFile(req, res, AN.logoFile(p.endsWith('white.png')));
   const workerReq = (p.startsWith('/api/worker/') || p.startsWith('/jobs/')) && WK.authOk(req);
   if (isLocalReq(req) && !workerReq && !localSameOrigin(req)) { res.writeHead(403); return res.end('blocked: request from another site'); }
   // a JSON API call must say it is JSON: a plain cross-site form cannot (file uploads and the worker API have their own rules)
@@ -729,7 +740,7 @@ http.createServer(async (req, res) => {
     }
     if (p === '/api/eleven/clone-upload' && M === 'POST') { try { return send(res, 200, await EL.cloneUpload(req, decodeURIComponent(req.headers['x-name'] || ''), decodeURIComponent(req.headers['x-filename'] || ''))); } catch (e) { return send(res, 400, { error: e.message }); } }
     if (p === '/api/connect' && M === 'GET') return send(res, 200, await CN.status(u.searchParams.get('scope'), uploader));
-    if (p === '/' || p === '/index.html') return serveFile(req, res, path.join(ROOT, 'dashboard', 'index.html'));
+    if (p === '/' || p === '/index.html') return AN.branded() ? sendDashboard(res) : serveFile(req, res, path.join(ROOT, 'dashboard', 'index.html'));
     if (p.startsWith('/jobs/') || p.startsWith('/previews/')) { const pv = p.startsWith('/previews/'), file = inside(path.join(ROOT, pv ? 'dashboard/previews' : 'jobs'), p.slice(pv ? 10 : 6)); return file ? serveFile(req, res, file) : send(res, 404, { error: 'not found' }); }
     let sm = /^\/style-(preview|poster)\/([a-z0-9-]+)\.(mp4|jpg)$/.exec(p);
     if (sm) { const st = styleOf(sm[2]); const f = st && (sm[1] === 'preview' ? st.previewPath : st.posterPath); return f ? serveFile(req, res, f, true) : send(res, 404, { error: 'no preview' }); }

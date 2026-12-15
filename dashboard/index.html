@@ -461,7 +461,7 @@ body.ed-open #dlg .modal,body.ed-open #overlay .modal{z-index:400}   /* question
 
 .castprompt{background:var(--bg2);border:1px solid var(--line2);border-radius:10px;padding:8px 10px;font-size:12px}.castprompt pre{margin:4px 0 0;white-space:pre-wrap;font:12px/1.45 var(--mono,monospace);color:var(--dim)}
 .castpick{max-width:260px}
-.cpickrow{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}.cpk{display:flex;gap:8px;align-items:center;border:1px solid var(--line2);background:var(--raise);color:var(--text);border-radius:12px;padding:5px 10px 5px 5px;cursor:pointer;flex:none;text-align:left}.cpk img{width:38px;height:38px;border-radius:9px;object-fit:cover}.cpk span{display:flex;flex-direction:column;font:600 13px var(--ui)}.cpk small{font-weight:400;color:var(--dim);max-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cpk.on{border-color:var(--ok);box-shadow:0 0 0 1px var(--ok) inset}
+.cpickrow{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}.cpk{display:flex;gap:8px;align-items:center;border:1px solid var(--line2);background:var(--raise);color:var(--text);border-radius:12px;padding:5px 10px 5px 5px;cursor:pointer;flex:none;text-align:left}.cpk img{width:56px;height:56px;border-radius:10px;object-fit:cover}.castsavedpv{display:flex;gap:14px;align-items:flex-start;border:1px solid var(--line2);border-radius:12px;padding:10px}.castsavedpv img{width:160px;height:160px;object-fit:cover;border-radius:12px;flex:none}.cpk span{display:flex;flex-direction:column;font:600 13px var(--ui)}.cpk small{font-weight:400;color:var(--dim);max-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cpk.on{border-color:var(--ok);box-shadow:0 0 0 1px var(--ok) inset}
 .chargrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}.charc{background:var(--raise);border:1px solid var(--line2);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}.charc>img{width:100%;aspect-ratio:1;object-fit:cover}.charc input,.charc textarea{width:100%;box-sizing:border-box}.charc small{font-size:12px}
 .approvebar{border-color:var(--ok)}
 .ideachoose{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 12px;border:1px dashed var(--line2);border-radius:12px}
@@ -1081,7 +1081,7 @@ function viewPlan(j, inside) {
     ${ch.lines.map((l, li) => `<div class="ln"><span class="k">${String(++n).padStart(2, '0')}</span><textarea data-ci="${ci}" data-li="${li}" rows="1" aria-label="Narration line ${n}" ${ro}>${esc(l.say)}</textarea><div class="shots">${(l.shots || []).map(shotChip).join('')}</div>${ed ? `<button class="x" title="Remove this line" aria-label="Remove line ${n}" onclick="delLine(${ci},${li})">${ic('x')}</button>` : '<span></span>'}</div>`).join('')}</section>`).join('');
   return `<div class="grid2" style="align-items:start;margin-top:${inside ? 20 : 8}px">
     ${castCard(j)}${j.pipeline === 'character' && j.script && j.script.cast ? `<div class="panel stack" style="grid-column:1/-1"><h2 class="h2">Subtitles</h2>${captionLook(j)}<p class="note" style="margin:0">Pick the look here and press <b>Save</b>. After the video is made you can still change it, and fix any subtitle's words, without making the clips again.</p></div>` + sceneBoard(j) : sbPanel(j)}
-    ${scriptCardPanel(j)}${assetsPanel(j)}${musicPanel(j)}<div class="panel stack"><h2 class="h2">The plan</h2><p class="note" style="margin:0">About <b>${Math.max(1, Math.round((v.estSeconds || 0) / 60))} min</b>, ${v.lines || 0} lines, ${sc.chapters.length} chapters${sc.era ? `, set around ${esc(sc.era)}` : ''}. Each line is what the voice reads. The chips beside it are the shots Claude planned.${sc.look === 'lib' && j.status === 'script_review' ? ' To use another look, pick a new <b>Theme</b> on a chapter and press <b>Save</b>: Claude redraws that chapter in the new theme (about a minute) and the words stay the same.' : ''}</p>
+    ${scriptCardPanel(j)}${ownFilesPanel(j)}${assetsPanel(j)}${logoPanel(j)}${musicPanel(j)}<div class="panel stack"><h2 class="h2">The plan</h2><p class="note" style="margin:0">About <b>${Math.max(1, Math.round((v.estSeconds || 0) / 60))} min</b>, ${v.lines || 0} lines, ${sc.chapters.length} chapters${sc.era ? `, set around ${esc(sc.era)}` : ''}. Each line is what the voice reads. The chips beside it are the shots Claude planned.${sc.look === 'lib' && j.status === 'script_review' ? ' To use another look, pick a new <b>Theme</b> on a chapter and press <b>Save</b>: Claude redraws that chapter in the new theme (about a minute) and the words stay the same.' : ''}</p>
       ${(v.errs || []).map(e => `<p class="err" style="margin:0">${esc(e)}</p>`).join('')}${(v.warns || []).slice(0, 6).map(e => `<p class="warnt" style="margin:0">${esc(e)}</p>`).join('')}
       ${ed ? '' : `<p class="note" style="margin:0">${j.status === 'writing' ? 'Claude is working on this plan, so it cannot be changed right now.' : ['queued_render', 'on_hold', 'rendering'].includes(j.status) ? 'The video is being made from this plan, so it cannot be changed right now.' : 'This plan is read-only now.'}</p>`}
       <label class="f">YouTube title<input id="sTitle" value="${esc(sc.title)}" maxlength="100" ${ro}></label>
@@ -1120,6 +1120,7 @@ function charsSection() {
   const items = (CHARS.items || []).slice().sort((a, b) => (b.fav - a.fav) || (b.updatedAt || 0) - (a.updatedAt || 0));
   return `<div class="panel stack" style="--i:1;margin-bottom:18px"><h2 class="h2">Characters <small class="note">${items.length}</small></h2>
     <p class="note" style="margin:0">Every character you approve in a character video is kept here. Cast one again from Ideas, Make or a plan's Cast panel: the same face (its photo is the reference), look and voice description, with no new photo cost. Voices are described in words, so they sound alike from video to video, not identical.</p>
+    <div class="acts"><label class="btn cta" style="cursor:pointer">Upload a character photo<input type="file" accept="image/*" hidden onchange="charUpload(this)"></label><span class="note" id="chUpMsg"></span></div>
     ${items.length ? `<div class="chargrid">${items.map(c => `<div class="charc" data-ch="${esc(c.id)}"><img src="/characters/${esc(c.photo)}" alt="${esc(c.name)}" loading="lazy">
       <div class="stack" style="gap:6px;padding:10px 12px;min-width:0"><div style="display:flex;gap:6px;align-items:center"><input data-cf="name" value="${esc(c.name)}" aria-label="Name" style="font-weight:700"><button class="btn ghost sm" onclick="charFav('${esc(c.id)}',${!c.fav})" title="${c.fav ? 'Remove from favourites' : 'Favourite'}" aria-label="Favourite">${c.fav ? '★' : '☆'}</button></div>
       <small class="note">${esc(c.role || '')}</small><small><b>Look</b> ${esc(c.look)}</small><small><b>Voice</b> ${esc(c.voice)}</small><small><b>Place</b> ${esc(c.setting || '')}</small>
@@ -1239,6 +1240,24 @@ function viewCosts() {
 async function saveElRate() { try { await api('/api/settings', { elevenUsdPer1kChars: +$('#elRate').value || 0 }); toast('Saved. New voice costs use this price.'); COST = null; render(true); } catch (e) { uiAlert(e.message); } }
 
 // ================= in the plan: every picture the video uses, and the logo =================
+// the owner's own photos and clips for this video: add them while the plan is written or after it, then have the plan
+// written again around them (the planner gets every file of the video)
+function ownFilesPanel(j) {
+  if (['rendering', 'uploading', 'published', 'queued_render'].includes(j.status)) return '';
+  const mine = (j.media || []).filter(m => !m.brand), used = new Set();
+  ((j.script && j.script.chapters) || []).forEach(ch => ch.lines.forEach(l => (l.shots || []).forEach(sh => ['img', 'inset', 'a', 'b', 'clip'].forEach(k => sh[k] && used.add(sh[k])))));
+  const busy = j.status === 'writing', canWrite = ['script_review', 'failed', 'rejected', 'video_review'].includes(j.status);
+  const card = m => `<figure class="asset"><div class="lpv">${m.kind === 'video' ? `<video src="/jobs/${esc(j.id)}/${esc(m.file)}" muted preload="metadata"></video>` : `<img src="/jobs/${esc(j.id)}/${esc(m.file)}" alt="${esc(m.name)}" loading="lazy">`}</div><figcaption><b>${esc(m.name)}</b><small>${esc(m.id)} · ${esc(String(m.desc || '').slice(0, 90))}</small>${used.has(m.id) ? '<small class="okt">In the plan</small>' : `<button class="btn ghost sm" onclick="mediaRemove('${esc(m.id)}')">Remove</button>`}</figcaption></figure>`;
+  return `<div class="panel stack" style="grid-column:1/-1"><h2 class="h2">Your photos and clips <small class="note">${mine.length}</small></h2>
+    <p class="note" style="margin:0">${busy ? 'Claude is writing the plan now. Files you add now are used when you write the plan again.' : 'Add your own photos or video clips, then write the plan again so Claude puts them in the video.'}</p>
+    ${mine.length ? `<div class="libgrid small">${mine.map(card).join('')}</div>` : ''}
+    <div class="acts"><label class="btn" style="cursor:pointer">Add photos or clips<input type="file" multiple accept="image/*,video/*" hidden onchange="mediaUpload(this)"></label>${mine.length && canWrite ? '<button class="btn ok" onclick="planWithFiles()">Write the plan again with these</button>' : ''}<span class="note" id="vup"></span></div></div>`;
+}
+async function planWithFiles() {
+  const j = openJob, mine = (j.media || []).filter(m => !m.brand);
+  if (!(await uiConfirm('Write the plan again?', `Claude writes a new plan that uses your ${mine.length} file(s). Your hand edits to this plan are replaced.${j.status === 'video_review' ? ' The finished video is made again after you approve the new plan.' : ''}`, 'Write again'))) return;
+  jact('regenerate', { notes: "Use the owner's own files in the video: " + mine.map(m => `${m.id} (${m.kind}: ${m.desc || m.name})`).join('; ') });
+}
 function assetsPanel(j) {
   const sc = j.script, used = {};
   sc.chapters.forEach(ch => ch.lines.forEach(l => (l.shots || []).forEach(s => ['img', 'inset', 'a', 'b'].forEach(k => { if (s[k]) (used[s[k]] = used[s[k]] || new Set()).add(l.id); }))));
@@ -1265,6 +1284,7 @@ function logoPanel(j) {
   return `<div class="panel stack" style="grid-column:1/-1"><h2 class="h2">Logo on the video</h2>
     <div class="caplook"><div class="cappv logopv" id="logoPv" style="background-image:url('${bg}')"><img id="logoImg" alt=""></div>
     <div class="stack" style="gap:10px;min-width:0;flex:1">
+      <div class="acts"><label class="btn sm" style="cursor:pointer;${can ? '' : 'display:none'}">Upload a logo<input type="file" accept="image/*" hidden onchange="logoUpload(this)"></label><small class="note">It is kept in the Library for this channel too.</small></div>
       <label class="f">Logo<select id="logoFrom" onchange="logoPreview()"><option value="">No logo</option>${lg.src ? `<option value="keep" selected>${esc(lg.name || 'Current logo')}</option>` : ''}</select></label>
       <div class="scgrid">
         <label class="f">Where<select id="logoPos" onchange="logoPreview()">${o(LOGO_POS, lg.pos || 'tr')}</select></label>
@@ -1295,6 +1315,15 @@ function logoPreview() {
   im.hidden = !v || !LOGO_URL[v]; if (im.hidden) return;
   im.src = LOGO_URL[v]; im.className = 'lg-' + bg;
   Object.assign(im.style, { width: sz + '%', opacity: op / 100, left: pos.endsWith('l') ? mg + '%' : pos.endsWith('c') ? (50 - sz / 2) + '%' : 'auto', right: pos.endsWith('r') ? mg + '%' : 'auto', top: pos.startsWith('t') ? `calc(${mg * 9 / 16}% + 2%)` : 'auto', bottom: pos.startsWith('b') ? `calc(${mg * 9 / 16}% + 5%)` : 'auto' });
+}
+async function logoUpload(inp) {
+  const f = inp.files[0], j = openJob; inp.value = ''; if (!f) return;
+  try {
+    const it = await upFile('/api/library/upload', f, { 'x-filename': encodeURIComponent(f.name), 'x-kind': 'logo', 'x-desc': encodeURIComponent('Logo: ' + f.name), 'x-channel': encodeURIComponent(j.flowId || 'all') });
+    await loadLib(true); const v = 'library:' + it.id, s = $('#logoFrom'); if (!s) return;
+    LOGO_URL[v] = libUrl(it); s.insertAdjacentHTML('beforeend', `<option value="${esc(v)}">Library: ${esc(it.name)}</option>`); s.value = v; logoPreview();
+    toast('Logo uploaded. Press "Save the logo" to put it on this video.');
+  } catch (e) { uiAlert(e.message); }
 }
 async function saveLogo(btn) {
   const v = $('#logoFrom').value, j = openJob;
@@ -1399,11 +1428,43 @@ function castCard(j) {
       + '<p style="margin:0"><b>Look</b> ' + esc(m.look) + '</p><p style="margin:0"><b>Voice</b> ' + esc(m.voice) + '</p><p style="margin:0"><b>Place</b> ' + esc(m.setting || '') + '</p>'
       + (!photo ? '<div class="castprompt"><b>Photo prompt</b><pre>' + esc((j.prompts && j.prompts.cast[m.id]) || '') + '</pre></div>' : promptFold('Exact photo prompt', [['Photo (Nano Banana)', j.prompts && j.prompts.cast[m.id]]]))
       + (edit ? '<div class="acts">' + (!photo ? '<button class="btn ok" onclick="castPhoto(\'' + m.id + '\',this)">Make this photo ($0.03)</button>' : castOk(j, m) ? '' : '<button class="btn ok" onclick="castOkay(\'' + m.id + '\',this)">Looks right</button>')
-        + '<select class="castpick" data-cast="' + m.id + '" aria-label="Use a saved character for ' + esc(m.name) + '"><option value="">Use a saved character instead…</option></select><button class="btn" onclick="castUse(\'' + m.id + '\',this)">Use</button></div>'
+        + '<select class="castpick" hidden data-cast="' + m.id + '" aria-label="Use a saved character for ' + esc(m.name) + '"><option value="">Use a saved character instead…</option></select></div>'
+        + '<div class="stack" style="gap:6px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:13px">Or use a saved character instead</b><label class="btn sm" style="cursor:pointer">Upload a photo<input type="file" accept="image/*" hidden onchange="castUpload(\'' + m.id + '\',this)"></label></div><div class="cpickrow castsaved" data-cast="' + m.id + '"><span class="note">Loading saved characters…</span></div>'
+        + '<div class="castsavedpv" data-cast="' + m.id + '" hidden></div></div>'
         + '<div class="acts"><input id="castNote_' + m.id + '" placeholder="Change, e.g. younger, a woman, softer voice" style="flex:1;min-width:180px"><button class="btn" onclick="castChange(\'' + m.id + '\',this)">Change</button></div>' : '')
       + '</div></div>'; }).join('') + '</div></div>';
 }
-async function fillCastPickers() { const sels = $$('.castpick'); if (!sels.length) return; const d = await loadChars(); sels.forEach(sel => { if (sel.options.length > 1) return; (d.items || []).forEach(c => sel.insertAdjacentHTML('beforeend', `<option value="${esc(c.id)}">${esc(c.name)} · ${esc(c.role || '')}</option>`)); if (!(d.items || []).length) sel.options[0].textContent = 'No saved characters yet'; snapForm(sel); }); }
+async function fillCastPickers() { const sels = $$('.castpick'); if (!sels.length) return; const d = await loadChars(); sels.forEach(sel => { if (sel.options.length > 1) return; (d.items || []).forEach(c => sel.insertAdjacentHTML('beforeend', `<option value="${esc(c.id)}">${esc(c.name)} · ${esc(c.role || '')}</option>`)); if (!(d.items || []).length) sel.options[0].textContent = 'No saved characters yet'; snapForm(sel); });
+  $$('.castsaved').forEach(row => { const id = row.dataset.cast, items = d.items || [];
+    row.innerHTML = items.length ? items.map(c => `<button type="button" class="cpk" data-cid="${esc(c.id)}" onclick="castPickSel('${esc(id)}','${esc(c.id)}')" title="${esc(c.look || '')}"><img src="/characters/${esc(c.photo)}" alt="" loading="lazy"><span>${esc(c.name)}${c.fav ? ' ★' : ''}<small>${esc(c.role || '')}</small></span></button>`).join('') : '<span class="note">No saved characters yet. Every character you approve ("Looks right") is kept and can be used here.</span>'; }); }
+// a saved character picked in the Cast panel: its photo, look and voice, so it is clear what the video will get
+// a saved character from the owner's own photo (Library > Characters)
+async function charUpload(inp) {
+  const f = inp.files[0]; inp.value = ''; if (!f) return;
+  const name = await uiPrompt('Character name', '', 'What is this character called?', 'Next'); if (!name) return;
+  const look = (await uiPrompt('What they look like (optional)', '', 'e.g. 30s shopkeeper, blue kurta. Empty: as in the photo.', 'Next')) ?? '';
+  const voice = (await uiPrompt('Voice (optional)', '', 'e.g. warm, friendly Hindi voice. Empty: a voice that fits the photo.', 'Upload')) ?? '';
+  const msg = $('#chUpMsg'); if (msg) msg.textContent = 'Uploading ' + f.name;
+  try { await upFile('/api/characters/upload', f, { 'x-filename': encodeURIComponent(f.name), 'x-name': encodeURIComponent(name), 'x-look': encodeURIComponent(look), 'x-voice': encodeURIComponent(voice) }); toast(name + ' added'); await loadChars(true); render(true); }
+  catch (e) { uiAlert(e.message); } finally { const m2 = $('#chUpMsg'); if (m2) m2.textContent = ''; }
+}
+// the owner's own photo for one cast member of this plan: kept as a saved character and cast at once (role and name stay)
+async function castUpload(id, inp) {
+  const f = inp.files[0], j = openJob; inp.value = ''; if (!f) return;
+  const m = ((j.script && j.script.cast) || []).find(x => x.id === id); if (!m) return;
+  const look = await uiPrompt('Who is in the photo? (optional)', '', `A few words about how ${m.name} looks in this photo. Empty: as in the photo.`, 'Upload'); if (look === null) return;
+  try {
+    const c = await upFile('/api/characters/upload', f, { 'x-filename': encodeURIComponent(f.name), 'x-name': encodeURIComponent(m.name), 'x-role': encodeURIComponent(m.role || ''), 'x-look': encodeURIComponent(look || 'as in the photo'), 'x-voice': encodeURIComponent(m.voice || ''), 'x-setting': encodeURIComponent(m.setting || ''), 'x-channel': encodeURIComponent(j.flowId || 'all') });
+    await api(`/api/jobs/${j.id}/cast-use`, { id, savedId: c.id }); await loadChars(true); toast(m.name + ' now uses your photo'); await reloadJob();
+  } catch (e) { uiAlert(e.message); }
+}
+function castPickSel(id, cid) {
+  const sel = $(`.castpick[data-cast="${id}"]`), c = ((CHARS && CHARS.items) || []).find(x => x.id === cid); if (!sel || !c) return;
+  sel.value = cid; sel.dispatchEvent(new Event('change', { bubbles: true }));
+  $$(`.castsaved[data-cast="${id}"] .cpk`).forEach(b => b.classList.toggle('on', b.dataset.cid === cid));
+  const pv = $(`.castsavedpv[data-cast="${id}"]`); pv.hidden = false;
+  pv.innerHTML = `<img src="/characters/${esc(c.photo)}" alt="Photo of ${esc(c.name)}"><div class="stack" style="gap:4px;min-width:0"><h3 class="h3" style="margin:0">${esc(c.name)} <span class="note">${esc(c.role || '')}</span></h3><div class="acts"><button class="btn ok" onclick="castUse('${esc(id)}',this)">Use ${esc(c.name)}</button></div></div>`;
+}
 async function castPhoto(id, btn) { btn.disabled = true; btn.textContent = 'Making the photo'; try { await api(`/api/jobs/${openJob.id}/cast-photo`, { id }); toast('Photo ready: check it'); await reloadJob(); } catch (e) { uiAlert(e.message); btn.disabled = false; btn.textContent = 'Make this photo ($0.03)'; } }
 async function castUse(id, btn) { const sel = $(`.castpick[data-cast="${id}"]`), savedId = sel && sel.value; if (!savedId) return uiAlert('Pick a saved character first.'); btn.disabled = true; try { await api(`/api/jobs/${openJob.id}/cast-use`, { id, savedId }); toast('Saved character cast: its photo and approval are kept'); await reloadJob(); } catch (e) { uiAlert(e.message); btn.disabled = false; } }
 async function castOkay(id, btn) { btn.disabled = true; try { await api(`/api/jobs/${openJob.id}/cast-ok`, { id }); toast('Approved'); await reloadJob(); } catch (e) { uiAlert(e.message); btn.disabled = false; } }

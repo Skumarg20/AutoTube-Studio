@@ -424,7 +424,7 @@ function saveUpload(req, file, max = Infinity) {
   });
 }
 // routes that take a raw file body instead of JSON
-const UPLOAD_ROUTE = /^\/api\/(library\/upload|eleven\/clone-upload|jobs\/[^/]+\/(media|voice))$/;
+const UPLOAD_ROUTE = /^\/api\/(library\/upload|characters\/upload|eleven\/clone-upload|jobs\/[^/]+\/(media|voice))$/;
 // a JSON request body (max 5 MB); bad JSON or a too-big body rejects with e.status 400/413 (the request's catch answers with it)
 const BODY_MAX = 5 * 1024 * 1024;
 const bodyErr = (status, msg) => Object.assign(new Error(msg), { status });
@@ -566,7 +566,7 @@ async function reviseWithNotes(j, notes, shotNotes) {
     const [c, l, s] = k.split('-').map(Number), ln = sc.chapters[c] && sc.chapters[c].lines[l], sh = ln && ln.shots[s];
     return sh ? `- chapter ${c + 1}, line ${l + 1} ("${ln.say}"), shot ${s + 1} (now: ${sh.img ? 'image ' + sh.img + (sh.zoom ? ' zoom ' + sh.zoom : '') + '; ' : ''}${sh.text ? 'on screen "' + sh.text + '"; ' : ''}${sh.action || ''}): ${txt}` : null;
   }).filter(Boolean);
-  const brand = (j.media || []).filter(m => m.brand).map(m => `- ${m.id}: ${m.desc}`).join('\n');
+  const brand = (j.media || []).filter(m => m.brand || m.kind === 'image').map(m => `- ${m.id}: ${m.brand ? '' : "OWNER'S PHOTO: "}${m.desc}`).join('\n');   // brand kit + the owner's own uploads
   const themes = fl && fl.fast && Array.isArray(fl.fast.themes) ? fl.fast.themes.join(', ') : '';
   setStatus(j, 'writing', `Claude is applying your ${afterVideo ? 'notes on the video' : 'storyboard changes'}` + (asks.length ? ` (${asks.length} shot note(s))` : ''));
   try {
@@ -700,6 +700,12 @@ http.createServer(async (req, res) => {
     // ---- saved characters (lib/character/library.js) ----
     if (p === '/api/characters' && M === 'GET') return send(res, 200, { items: CL.list(), channels: FL.flows().map(f => ({ id: f.id, name: f.name })) });
     if (p === '/api/characters/update' && M === 'POST') { try { const cb = await body(req); return send(res, 200, CL.update(cb.id, cb)); } catch (e) { return send(res, 400, { error: e.message }); } }
+    if (p === '/api/characters/upload' && M === 'POST') {   // the owner's own photo becomes a saved character
+      const tmp = path.join(ROOT, 'data', 'characters', 'upload_' + Date.now() + path.extname(String(req.headers['x-filename'] || '.png')).toLowerCase());
+      try { fs.mkdirSync(path.dirname(tmp), { recursive: true }); await saveUpload(req, tmp, 30 * 1048576); const h = k => decodeURIComponent(String(req.headers['x-' + k] || ''));
+        const c = CL.addFromPhoto(tmp, { name: h('name'), role: h('role'), look: h('look'), voice: h('voice'), setting: h('setting'), channel: h('channel') || 'all' }); note(`character ${c.name} added from a photo`); return send(res, 200, c); }
+      catch (e) { return send(res, e.status || 400, { error: e.message }); } finally { fs.rm(tmp, { force: true }, () => {}); }
+    }
     if (p === '/api/characters/remove' && M === 'POST') { const cb = await body(req); return send(res, 200, { ok: CL.remove(cb.id) }); }
     if (p.startsWith('/characters/')) return serveFile(req, res, path.join(ROOT, 'data', 'characters', path.basename(decodeURIComponent(p))));
     // ---- the content library (lib/library.js) ----
@@ -744,7 +750,7 @@ http.createServer(async (req, res) => {
       if (mm[2] === 'media') {
         const name = String(req.headers['x-filename'] || 'file'), ext = path.extname(name).toLowerCase(), kind = /^\.(jpe?g|png|webp|bmp|tiff?)$/.test(ext) ? 'image' : /^\.(mp4|mov|webm|mkv|avi|m4v)$/.test(ext) ? 'video' : null;
         if (!kind) return send(res, 400, { error: 'use a photo (jpg, png, webp) or a video (mp4, mov, webm)' });
-        j.media = j.media || []; const id = 'u' + String(j.media.length + 1).padStart(2, '0'); fs.mkdirSync(path.join(ROOT, 'jobs', j.id, 'media'), { recursive: true });
+        j.media = j.media || []; const id = 'u' + String(1 + Math.max(0, ...j.media.map(m => +(/^u(\d+)$/.exec(m.id) || [, 0])[1]))).padStart(2, '0'); fs.mkdirSync(path.join(ROOT, 'jobs', j.id, 'media'), { recursive: true });
         const file = 'media/' + id + ext; await saveUpload(req, path.join(ROOT, 'jobs', j.id, file));
         let dur = 0; if (kind === 'video') { try { dur = +execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path.join(ROOT, 'jobs', j.id, file)]).toString().trim() || 0; } catch {} }
         j.media.push({ id, file, kind, name, dur, desc: decodeURIComponent(String(req.headers['x-desc'] || '')) || name }); jlog(j, `added your ${kind} ${name} as ${id}`); save(); return send(res, 200, j);
